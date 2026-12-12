@@ -6,7 +6,7 @@ struct GameView: View {
     @State private var selected: Piece?
     @State private var moving: Piece?
     @State private var delta = CGSize.zero
-    @State private var progress = 0.0
+    private var progress: Double { Double(puzzle.lid) }
     @State private var hint = false
     @State private var muted = false
     private let ink = Color(red: 0.06, green: 0.28, blue: 0.26)
@@ -14,7 +14,7 @@ struct GameView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let unit = min(92, (geo.size.width - 46) / 4.5, (geo.size.height - 244) / 5)
+            let unit = max(36, min(108, (geo.size.width - 46) / 4.5, (geo.size.height - 224) / 5))
             VStack(spacing: 8) {
                 HStack {
                     Text("合得上！").font(.title.bold())
@@ -24,12 +24,11 @@ struct GameView: View {
                             .frame(width: 44, height: 44)
                     }
                     Button(puzzle.won ? "再玩一次" : "重开") {
-                        puzzle = Puzzle()
-                        progress = 0
+                        puzzle.restart()
                         selected = nil
                         moving = nil
                         hint = false
-                    }
+                    }.disabled(!puzzle.canRestart)
                 }
                 Text("01   /   明明放进去了").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                 Spacer(minLength: 0)
@@ -43,20 +42,15 @@ struct GameView: View {
                 Spacer(minLength: 0)
                 HStack {
                     Text(message).font(.subheadline.bold()).minimumScaleFactor(0.7).lineLimit(1)
-                    if puzzle.attempts >= 2 && !puzzle.won {
+                    if puzzle.attempts >= 2 && puzzle.canEdit {
                         Button("提示") { hint.toggle() }.foregroundColor(coral)
                     }
-                }.frame(height: 26)
-                Slider(value: $progress, in: 0...100, onEditingChanged: { editing in
-                    if !editing { fold(progress) }
-                }).disabled(puzzle.won || moving != nil)
-                HStack {
-                    Button("展开") { fold(0) }
-                    Spacer()
-                    Button("半合") { fold(50) }
-                    Spacer()
-                    Button("合拢") { fold(100) }
-                }.disabled(puzzle.won || moving != nil).font(.headline)
+                }.frame(height: 32)
+                Label(status, systemImage: "iphone")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.vertical, 10).padding(.horizontal, 16)
+                    .background(ink.opacity(0.09), in: Capsule())
             }
             .padding(.horizontal, 18)
             .frame(width: geo.size.width, height: geo.size.height)
@@ -64,24 +58,54 @@ struct GameView: View {
         .foregroundColor(ink).tint(ink)
         .background(Color(red: 0.97, green: 0.96, blue: 0.91).ignoresSafeArea())
         .preferredColorScheme(.light)
+        .onHingeChange { _, context in
+            guard let hinge = context.hinge else {
+                observe(.unavailable)
+                return
+            }
+            if hinge.status == .fullyOpen { observe(.open) }
+            else if hinge.status == .partiallyOpen { observe(.partial) }
+            else if hinge.status == .closed { observe(.closed) }
+            else { observe(.waiting) }
+        }
+    }
+
+    private var status: String {
+        switch puzzle.hinge {
+        case .waiting: return "正在读取铰链状态"
+        case .unavailable: return "未检测到铰链 · 需要 iPhone Duo"
+        case .open: return puzzle.won ? "已展开 · 可以再玩一次" : "已展开 · 可以摆放"
+        case .partial: return "半合 · 完全展开后可调整"
+        case .closed: return puzzle.won ? "已合拢 · 挑战成功" : "已合拢 · 请完全展开"
+        }
     }
 
     private var message: String {
-        if hint { return "右边更深，试试把高的东西放过去" }
-        if !puzzle.note.isEmpty { return puzzle.note }
-        if let p = selected { return p.title + " · 点目标左上格，或拖回托盘" }
-        return "拖动物品入格，再滑动合盖"
+        if puzzle.won { return puzzle.note }
+        switch puzzle.hinge {
+        case .waiting: return "请轻折后展开设备"
+        case .unavailable: return "此关需要通过设备开合来试盖"
+        case .partial:
+            return puzzle.conflict == nil ? "半合预览 · 尚未判定" : "半合预览 · 看看药瓶上方"
+        case .closed: return puzzle.note.isEmpty ? "展开设备，开始收纳" : puzzle.note
+        case .open:
+            if hint { return "右边更深，试试把高的东西放过去" }
+            if let p = selected { return p.title + " · 点目标左上格，或拖回托盘" }
+            return puzzle.note.isEmpty ? "拖动物品入格，再合上设备试试" : puzzle.note
+        }
     }
 
-    private func fold(_ value: Double) {
-        guard !puzzle.won else { return }
+    private func observe(_ state: HingeState) {
+        guard state != puzzle.hinge else { return }
         selected = nil
+        moving = nil
+        delta = .zero
         hint = false
-        withAnimation(.easeOut(duration: 0.22)) {
-            puzzle.fold(value)
-            progress = Double(puzzle.lid)
+        let wasWon = puzzle.won
+        withAnimation(.easeOut(duration: 0.18)) {
+            puzzle.update(state)
         }
-        if puzzle.won && !muted { AudioServicesPlaySystemSound(1104) }
+        if !wasWon && puzzle.won && !muted { AudioServicesPlaySystemSound(1104) }
     }
 
     private func board(_ u: CGFloat) -> some View {
@@ -99,7 +123,7 @@ struct GameView: View {
                     .frame(width: u - 4, height: u - 4)
                     .position(x: (CGFloat(x) + (x < 2 ? 0.5 : 1)) * u, y: (CGFloat(y) + 0.5) * u)
                     .onTapGesture {
-                        if let p = selected, progress == 0 {
+                        if let p = selected, puzzle.canEdit {
                             puzzle.place(p, at: Slot(x: x, y: y))
                             selected = nil
                         }
@@ -158,7 +182,7 @@ struct GameView: View {
         .offset(moving == p ? delta : .zero)
         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { event in
-                guard progress == 0, moving == nil || moving == p else { return }
+                guard puzzle.canEdit, moving == nil || moving == p else { return }
                 moving = p
                 delta = event.translation
             }
@@ -166,7 +190,7 @@ struct GameView: View {
                 guard moving == p else { return }
                 moving = nil
                 delta = .zero
-                guard progress == 0 else { return }
+                guard puzzle.canEdit else { return }
                 let d = event.translation
                 if abs(d.width) + abs(d.height) < 6 {
                     selected = selected == p ? nil : p
@@ -174,13 +198,7 @@ struct GameView: View {
                 }
                 selected = nil
                 let cx = (x + d.width) / u, cy = (y + d.height) / u
-                if cy >= 3.4 && cy <= 5 && cx >= 0 && cx < 4.5 {
-                    puzzle.place(p, at: nil)
-                } else {
-                    let col = Int((cx - (cx >= 2.25 ? 0.5 : 0) - CGFloat(p.width) / 2).rounded())
-                    let row = Int((cy - CGFloat(p.rows) / 2).rounded())
-                    puzzle.place(p, at: Slot(x: col, y: row))
-                }
+                puzzle.drop(p, cx: Double(cx), cy: Double(cy))
             })
     }
 }

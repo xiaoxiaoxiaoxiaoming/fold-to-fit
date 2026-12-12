@@ -9,12 +9,25 @@ permissions:
 
 jobs:
   ios:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Select Xcode with iOS 27.1 or newer
+        run: |
+          for dev in /Applications/Xcode_27.2.app/Contents/Developer /Applications/Xcode.app/Contents/Developer /Applications/Xcode_27*.app/Contents/Developer; do
+            [[ -d "$dev" ]] || continue
+            sdk=$(DEVELOPER_DIR="$dev" xcrun --sdk iphoneos --show-sdk-version) || continue
+            if awk -F. '$1 > 27 || ($1 == 27 && $2 >= 1) { ok=1 } END { exit !ok }' <<< "$sdk"; then
+              echo "DEVELOPER_DIR=$dev" >> "$GITHUB_ENV"
+              echo "$dev (iOS $sdk)"
+              exit 0
+            fi
+          done
+          echo "::error::Requires the iOS 27.1 SDK or newer"
+          exit 1
       - name: Check puzzle rules
         run: swiftc ios/Puzzle.swift tests/main.swift -o /tmp/check-puzzle && /tmp/check-puzzle
       - run: bash ios/build.sh
