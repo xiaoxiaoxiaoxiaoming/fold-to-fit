@@ -1,0 +1,26 @@
+name: Build unsigned iPhone mock
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check puzzle rules
+        run: swiftc ios/Puzzle.swift tests/main.swift -o /tmp/check-puzzle && /tmp/check-puzzle
+      - run: bash ios/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: FoldToFit-unsigned
+          path: dist/FoldToFit-unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0

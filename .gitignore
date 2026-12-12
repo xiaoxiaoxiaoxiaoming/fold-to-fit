@@ -1,0 +1,18 @@
+# Local editor and build outputs
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+node_modules/
+dist/
+coverage/
+
+# Local secrets and signing material
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.mobileprovision
+*.keystore
+*.jks
