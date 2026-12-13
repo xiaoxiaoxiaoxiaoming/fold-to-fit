@@ -11,6 +11,10 @@ jobs:
   ios:
     runs-on: xcode-27
     timeout-minutes: 10
+    env:
+      IPA_VERSION: '0.3.0'
+      IPA_BUILD: '3'
+      IPA_MIN_OS: '27.1'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -31,9 +35,17 @@ jobs:
       - name: Check puzzle rules
         run: swiftc ios/Puzzle.swift tests/main.swift -o /tmp/check-puzzle && /tmp/check-puzzle
       - run: bash ios/build.sh
+      - name: Static checks for unsigned IPA only
+        run: |
+          python3 tests/verify_ipa.py --stage unsigned \
+            --version "$IPA_VERSION" --build "$IPA_BUILD" --min-os "$IPA_MIN_OS" dist/FoldToFit-unsigned.ipa
+      - name: Check rejection of invalid IPA samples
+        run: |
+          python3 tests/test_ipa_gate.py \
+            --version "$IPA_VERSION" --build "$IPA_BUILD" --min-os "$IPA_MIN_OS" dist/FoldToFit-unsigned.ipa
       - uses: actions/upload-artifact@v7
         with:
-          name: FoldToFit-unsigned
+          name: FoldToFit-${{ env.IPA_VERSION }}-build${{ env.IPA_BUILD }}-unsigned
           path: dist/FoldToFit-unsigned.ipa
           if-no-files-found: error
           compression-level: 0

@@ -14,5 +14,7 @@ coverage/
 *.p12
 *.pfx
 *.mobileprovision
+*.ipa
+__pycache__/
 *.keystore
 *.jks
